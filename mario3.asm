@@ -613,3 +613,364 @@ WRAP drawenemy
         mov si,1
 .k1:    SPR [ox],[oy],sprKoopa,si
         ret
+; ----------------------------------------------------------------------
+; PROCEDURE : drawcloud
+; PURPOSE   : draw one cloud
+; INPUTS    : ox, oy
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawcloud
+        ; cloud shape at [ox],[oy] (56 x 22)
+        RECTO 4,10,48,10,C_WHITE
+        RECTO 10,5,18,8,C_WHITE
+        RECTO 22,0,18,14,C_WHITE
+        RECTO 34,5,16,8,C_WHITE
+        RECTO 0,12,56,6,C_WHITE
+        RECTO 6,19,44,3,C_CLOUD2
+        RECTO 2,17,4,2,C_CLOUD2
+        RECTO 50,17,4,2,C_CLOUD2
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawbush
+; PURPOSE   : draw one bush
+; INPUTS    : ox, oy
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawbush
+        ; bush shape at [ox],[oy] (48 x 24)
+        RECTO 2,12,44,12,C_BUSHD
+        RECTO 6,6,14,10,C_BUSHD
+        RECTO 18,0,16,12,C_BUSHD
+        RECTO 30,7,14,10,C_BUSHD
+        RECTO 4,14,40,10,C_BUSH
+        RECTO 8,8,10,8,C_BUSH
+        RECTO 20,2,12,10,C_BUSH
+        RECTO 32,9,10,8,C_BUSH
+        RECTO 12,12,3,3,C_BUSHD
+        RECTO 26,9,3,3,C_BUSHD
+        RECTO 36,14,3,3,C_BUSHD
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawdeco
+; PURPOSE   : draw clouds (half speed) and bushes
+; INPUTS    : cam, clouds, bushes
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawdeco
+        mov si,clouds
+.c:     cmp word [si],-1
+        je .b0
+        mov ax,[cam]
+        shr ax,1
+        neg ax
+        add ax,[si]
+        cmp ax,-56
+        jle .cn
+        cmp ax,SCRW
+        jge .cn
+        mov [ox],ax
+        mov ax,[si+2]
+        mov [oy],ax
+        call drawcloud
+.cn:    add si,4
+        jmp .c
+.b0:    mov si,bushes
+.b:     cmp word [si],-1
+        je .end
+        mov ax,[si]
+        sub ax,[cam]
+        cmp ax,-48
+        jle .bn
+        cmp ax,SCRW
+        jge .bn
+        mov [ox],ax
+        mov word [oy],136
+        call drawbush
+.bn:    add si,2
+        jmp .b
+.end:   ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawcastle
+; PURPOSE   : draw the castle at the end of the level
+; INPUTS    : cam
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawcastle
+        ; castle behind the flag pole (world x 928)
+        mov ax,928
+        sub ax,[cam]
+        cmp ax,SCRW
+        jl .far7        ; jump is far, so skip over a jmp
+        jmp .r
+.far7:
+        mov [ox],ax
+        mov word [oy],112
+        RECTO 0,10,32,38,C_BRICK
+        RECTO 0,0,6,12,C_BRICK
+        RECTO 9,0,6,12,C_BRICK
+        RECTO 18,0,6,12,C_BRICK
+        RECTO 26,0,6,12,C_BRICK
+        RECTO 0,10,32,2,C_STAIRB
+        RECTO 0,22,32,1,C_OUT
+        RECTO 0,34,32,1,C_OUT
+        RECTO 5,16,4,6,C_OUT            ; windows
+        RECTO 23,16,4,6,C_OUT
+        RECTO 12,28,8,20,C_BLACK        ; door
+        RECTO 13,25,6,4,C_BLACK
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawpops
+; PURPOSE   : draw the floating score numbers and the coins jumping out of blocks
+; INPUTS    : pops, cam
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawpops
+        mov bx,pops
+        mov cx,NPOP
+.l:     cmp word [bx+P_T],0
+        jg .farx3026        ; long jump: skip the jmp
+        jmp .n
+.farx3026:
+        mov ax,[bx+P_X]
+        sub ax,[cam]
+        mov [ox],ax
+        mov ax,40
+        sub ax,[bx+P_T]
+        shr ax,1
+        neg ax
+        add ax,[bx+P_Y]
+        mov [oy],ax
+        cmp word [bx+P_V],0     ; value 0 = a coin jumping out of a block
+        jne .txt
+        cmp word [bx+P_T],24
+        jge .farj2997        ; long jump: skip the jmp
+        jmp .n
+.farj2997:
+        SPR [ox],[oy],sprCoin,0
+        jmp .n
+.txt:   mov di,sbuf
+        mov ax,[bx+P_V]
+        call putnuma
+        ENDS
+        mov word [tscale],1
+        mov word [talign],0
+        mov ax,[ox]
+        inc ax
+        mov [tx],ax
+        mov ax,[oy]
+        inc ax
+        mov [ty],ax
+        mov word [tcol],C_OUT           ; shadow
+        mov si,sbuf
+        call drawstr
+        mov ax,[ox]
+        mov [tx],ax
+        mov ax,[oy]
+        mov [ty],ax
+        mov word [tcol],C_WHITE
+        mov si,sbuf
+        call drawstr
+.n:     add bx,PSZ
+        dec cx
+        jz .farx3068        ; long jump: skip the jmp
+        jmp .l
+.farx3068:
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawscene
+; PURPOSE   : draw the whole game picture: sky, scenery, tiles, mushrooms, castle, enemies, Mario, pop-ups, HUD
+; INPUTS    : all game variables
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawscene
+        mov al,C_SKY
+        call clrscr
+        call drawdeco                   ; clouds and bushes
+        mov di,mush                     ; ---- mushrooms
+        mov word [dcnt],NMUSH
+.m:     cmp word [di+M_DEAD],0
+        jne .mn
+        mov ax,[di+M_X]
+        SAR4 ax
+        sub ax,[cam]
+        mov [ox],ax
+        mov ax,[di+M_Y]
+        SAR4 ax
+        mov [oy],ax
+        SPR [ox],[oy],sprMush,0
+.mn:    add di,MSZ
+        dec word [dcnt]
+        jz .farj3052        ; long jump: skip the jmp
+        jmp .m
+.farj3052:
+        mov ax,[cam]                    ; ---- visible tiles (rows 1..11)
+        SAR4 ax
+        mov [sc0],ax
+        mov ax,[cam]
+        and ax,15
+        mov [scoff],ax
+        mov word [srr],1
+.r:     mov ax,[sc0]
+        mov [scc],ax
+.c:     cmp word [scc],LW
+        jl .farj3063        ; long jump: skip the jmp
+        jmp .cn
+.farj3063:
+        mov ax,[srr]
+        mov dx,LW
+        mul dx
+        add ax,[scc]
+        mov si,ax
+        mov al,[map+si]
+        or al,al
+        jz .cn
+        xor ah,ah
+        mov [tt],ax
+        mov ax,[scc]
+        sub ax,[sc0]
+        SHL4 ax
+        sub ax,[scoff]
+        mov [ox],ax
+        mov ax,[srr]
+        SHL4 ax
+        mov [oy],ax
+        call drawtile
+.cn:    inc word [scc]
+        mov ax,[sc0]
+        add ax,20
+        cmp [scc],ax
+        jg .farj3087        ; long jump: skip the jmp
+        jmp .c
+.farj3087:
+        inc word [srr]
+        cmp word [srr],LH
+        jge .farj3090        ; long jump: skip the jmp
+        jmp .r
+.farj3090:
+        call drawcastle
+        mov di,ens                      ; ---- enemies
+        mov word [dcnt],NEN
+.e:     cmp word [di+E_DEAD],0
+        jne .en
+        cmp word [di+E_ACT],0
+        je .en
+        mov ax,[di+E_X]
+        SAR4 ax
+        sub ax,[cam]
+        cmp ax,-16
+        jle .en
+        cmp ax,320
+        jge .en
+        mov [ox],ax
+        mov ax,[di+E_Y]
+        SAR4 ax
+        mov [oy],ax
+        call drawenemy
+.en:    add di,ESZ
+        dec word [dcnt]
+        jz .farj3112        ; long jump: skip the jmp
+        jmp .e
+.farj3112:
+        ; Mario (hidden behind the castle at the end, blinks when hurt)
+        mov ax,[mx]
+        SAR4 ax
+        cmp word [st],S_WIN
+        jne .v1
+        cmp word [wp],1
+        jne .v1
+        cmp ax,LW*TS-16
+        jle .farj3121        ; long jump: skip the jmp
+        jmp .hud
+.farj3121:
+.v1:    cmp word [minv],0
+        jle .v2
+        test word [fc],1
+        jz .farj3125        ; long jump: skip the jmp
+        jmp .hud
+.farj3125:
+.v2:    sub ax,[cam]
+        mov [ox],ax
+        mov ax,[my]
+        SAR4 ax
+        mov [oy],ax
+        mov ax,[mh]
+        mov [dmh],ax
+        mov ax,[mf]
+        mov [dmf],ax
+        mov ax,2                        ; pose
+        cmp word [st],S_DYING
+        je .ps
+        cmp word [mg],0
+        je .ps
+        mov ax,[mvx]
+        cmp ax,3
+        jg .walk
+        cmp ax,-3
+        jl .walk
+        xor ax,ax
+        jmp short .ps
+.walk:  mov ax,1
+.ps:    mov [dmp],ax
+        call drawmario
+        call drawpops
+; HUD bars
+.hud:   RECT 0,192,320,8,C_BLACK
+        RECT 0,0,320,16,C_BLACK
+        TXTS "SCORE",8,1,C_GOLD,1,0
+        mov di,sbuf
+        mov ax,[score]
+        mov dx,[score+2]
+        call putscore
+        ENDS
+        TXT sbuf,8,9,C_WHITE,1,0
+        TXTS "COINS",70,1,C_GOLD,1,0
+        mov di,sbuf
+        PUTC 'x'
+        mov ax,[coins]
+        mov cx,2
+        mov dl,'0'
+        call putnum
+        ENDS
+        TXT sbuf,70,9,C_WHITE,1,0
+        TXTS "WORLD",122,1,C_GOLD,1,0
+        TXTS "1-1",122,9,C_WHITE,1,0
+        TXTS "TIME",172,1,C_GOLD,1,0
+        mov di,sbuf
+        mov ax,[time]
+        mov cx,3
+        mov dl,'0'
+        call putnum
+        ENDS
+        mov ax,C_WHITE          ; "hurry" blink below 100 seconds
+        cmp word [time],100
+        jge .tmc
+        test word [fc],8
+        jz .tmc
+        mov ax,C_RED
+.tmc:   TXT sbuf,172,9,ax,1,0
+        TXTS "LIVES",216,1,C_GOLD,1,0
+        mov di,sbuf
+        PUTC 'x'
+        mov ax,[lives]
+        call putnuma
+        ENDS
+        TXT sbuf,216,9,C_WHITE,1,0
+        TXTS "HEALTH",266,1,C_GOLD,1,0
+        TXT hearts,266,9,C_HEART,1,0            ; CP437 char 3 = heart
+        mov ax,C_GRAY
+        cmp word [mhp],2
+        jne .h2
+        mov ax,C_HEART
+.h2:    TXT hearts,278,9,ax,1,0
+        ret
