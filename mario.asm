@@ -3,16 +3,19 @@
 ;  Name        : Ali Zeeshan
 ;  Roll number : 25F-0026
 ;
-;  What it contains: PART 1 of the Super Mario Engine - the MAIN file.
+;  What it contains: PART 1 of the Super Mario Engine - ENGINE, DRAWING
+;    BASICS AND SCREENS.
 ;    constants (EQU), macros, entry point, main loop, timer (INT 08h) and
-;    keyboard (INT 09h) interrupts, the state machine, PC speaker, palette,
-;    screen flip, and the drawing basics (rectangle, pixel, sprite, text,
-;    number routines) plus the data of this part.
+;    keyboard (INT 09h) interrupts, the state machine and its handlers
+;    (title, play, pause, done, exit), PC speaker, palette loading, screen
+;    flip, the drawing basics (rectangle, pixel, sprite, text, number
+;    routines), the draw dispatcher and the title / life lost / game over /
+;    level complete / pause screens, plus the data of this part.
 ;  Role: this is the file that is assembled. At its end it %includes
-;    mario_part2.asm (gameplay) and mario_part3.asm (drawing), so all 3
-;    files become one DOS .COM program.
+;    mario2.asm (gameplay) and mario3.asm (enemies + scene), so
+;    all 3 files become one DOS .COM program.
 ;
-;  (keep mario.asm, mario_part2.asm and mario_part3.asm in the same folder)
+;  (keep mario.asm, mario2.asm and mario3.asm in the same folder)
 ;
 ;  Procedures of this file:
 ;    main                 startup, hooks, game loop, clean exit
@@ -20,9 +23,9 @@
 ;    waittick             wait for the next tick
 ;    isr9                 KEYBOARD interrupt (INT 09h)
 ;    tick                 STATE MACHINE: jump table statetab
-;    stTitle              state handlers: title, play, pause, dying, life lost, win, done
+;    stTitle              state handlers: title, play, pause, done, exit
 ;    sound                PC speaker
-;    setpal               palette
+;    setpal               load the palette into the VGA DAC
 ;    flip                 back buffer -> screen (REP MOVSW)
 ;    clrscr               clear back buffer (REP STOSW)
 ;    fillrect             rectangle (stack parameters)
@@ -32,8 +35,13 @@
 ;    drawstr              text: string
 ;    putstr               number/text builders
 ;    putnum               number -> digits (stack push/pop)
-;    putscore             32-bit score -> 6 digits
-;    pal                  data: palette, variables, font buffer
+;    drawTitle            TITLE screen (TEAM NAMES are here)
+;    drawLife             LIFE LOST screen
+;    drawOver             GAME OVER screen
+;    drawDone             LEVEL COMPLETE screen
+;    drawPause            PAUSE box
+;    draw                 draw dispatcher: jump table drawtab
+;    bye ... font         data: variables, key tables, font buffer
 ;
 ; ======================================================================
 
@@ -53,11 +61,14 @@
 ;  THE PROGRAM IS SPLIT INTO 3 FILES (one for each team member):
 ;    mario.asm        PART 1 : startup, timer + keyboard interrupts, state
 ;                              machine, rectangle / pixel / sprite / text
-;                              drawing routines   (this file, assembled)
-;    mario_part2.asm  PART 2 : gameplay (map, physics, collisions, enemies,
-;                              score)             (%included by mario.asm)
-;    mario_part3.asm  PART 3 : all drawing of tiles, sprites, scenery, HUD
-;                              and screens        (%included by mario.asm)
+;                              drawing routines, screens (this file)
+;    mario2.asm  PART 2 : Mario, collisions, camera, blocks, score,
+;                              lives, death / life lost / win states,
+;                              level reset        (%included by mario.asm)
+;    mario3.asm  PART 3 : enemies, shells, mushrooms, level map and
+;                              enemy list, palette colours, sprite art and
+;                              the drawing of the game scene + HUD
+;                              (%included by mario.asm)
 ;
 ;  MEMORY : code + data are in the one .COM segment. The 64000-byte frame
 ;           buffer is the free 64K segment right after it (CS + 1000h).
@@ -76,7 +87,7 @@
 ;           out of the block, hurry blink (time < 100), PC speaker sounds.
 ;
 ;  TEAM   :  Ali Zeeshan, Tayyab Atta, Wahaaj Humayun
-;           (title screen shows the first names: drawTitle, PART 3)
+;           (title screen shows the first names: drawTitle, PART 1)
 ;
 ;  HOW THE RULES OF THE MANUAL MAP TO THE CODE:
 ;    State jump table (5.12, Module 14) : statetab + tick, drawtab + draw
@@ -85,13 +96,14 @@
 ;    Scoring / stomp chain (5.4)        : add_score, stompPts, addCoin
 ;    Health / death / lives (5.7, 5.8)  : hurt, die, stDying, stLife
 ;    Win sequence (5.11)                : stWin, drawDone
-;    Level data (5.15)                  : map0 and EN table in PART 2
+;    Level data (5.15)                  : map0 and EN table in PART 3
 ;; ======================================================================
 
 ; ######################################################################
 ; #                        PART 1 STARTS HERE                          #
 ; #  main program, timer + keyboard interrupts, state machine,         #
-; #  drawing basics (rectangles, pixels, sprites, text, numbers)       #
+; #  drawing basics (rectangles, pixels, sprites, text, numbers),      #
+; #  and the title / pause / life lost / game over / level screens     #
 ; ######################################################################
         cpu     8086
         bits    16
@@ -322,6 +334,14 @@ TIMERDIV equ 39773              ; 1193182 Hz / 39773 = 30 ticks per second
         mov byte [di],0
 %endmacro
 
+; screen frame (used by the title / game over / level complete screens)
+%macro FRAME 6                  ; outline: x,y,w,h,thickness,colour
+        RECT %1,%2,%3,%5,%6
+        RECT %1,%2+%4-%5,%3,%5,%6
+        RECT %1,%2,%5,%4,%6
+        RECT %1+%3-%5,%2,%5,%4,%6
+%endmacro
+
 start:  jmp main
 
 ; ----------------------------------------------------------------------
@@ -423,3 +443,253 @@ main:
         int 21h
         mov ax,4C00h
         int 21h
+
+; ----------------------------------------------------------------------
+; PROCEDURE : isr8
+; PURPOSE   : TIMER interrupt (INT 08h): counts ticks, chains to the BIOS handler 18 times a second
+; INPUTS    : hardware interrupt
+; OUTPUTS   : ticks = ticks + 1
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+isr8:   push ax
+        push ds
+        mov ax,cs
+        mov ds,ax
+        inc word [ticks]
+        add byte [chain],3      ; 3 of every 5 ticks go on to the BIOS handler
+        cmp byte [chain],5
+        jb .eoi
+        sub byte [chain],5
+        pop ds
+        pop ax
+        jmp far [cs:old8]       ; BIOS handler sends the EOI and does IRET
+.eoi:   mov al,20h
+        out 20h,al
+        pop ds
+        pop ax
+        iret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : waittick
+; PURPOSE   : sleep (HLT) until the timer ISR has counted a new tick = game speed
+; INPUTS    : ticks, lastt
+; OUTPUTS   : lastt = ticks
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+waittick:                       ; wait until isr8 has counted a new tick
+        push ax
+        mov ax,[lastt]
+.w:     hlt
+        cmp ax,[ticks]
+        je .w
+        mov ax,[ticks]
+        mov [lastt],ax
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : isr9
+; PURPOSE   : KEYBOARD interrupt (INT 09h): reads port 60h, fills the key-state table keys[] and the 'just pressed' table kp[]
+; INPUTS    : hardware interrupt (scan code on port 60h)
+; OUTPUTS   : keys[code], kp[code]
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+isr9:   push ax
+        push bx
+        push ds
+        mov ax,cs
+        mov ds,ax
+        in al,60h
+        cmp al,0E0h
+        jne .noext
+        mov byte [ext],1
+        jmp .eoi
+.noext: mov ah,[ext]
+        mov byte [ext],0
+        or ah,ah
+        jz .go
+        mov bl,al               ; ignore the "fake shift" codes that
+        and bl,7Fh              ; accompany extended (arrow) keys
+        cmp bl,2Ah
+        je .eoi
+        cmp bl,36h
+        je .eoi
+.go:    mov bl,al
+        and bl,7Fh
+        xor bh,bh
+        test al,80h
+        jnz .brk
+        cmp byte [keys+bx],0
+        jne .set
+        mov byte [kp+bx],1      ; edge: newly pressed
+.set:   mov byte [keys+bx],1
+        jmp .eoi
+.brk:   mov byte [keys+bx],0
+.eoi:   mov al,20h
+        out 20h,al
+        pop ds
+        pop bx
+        pop ax
+        iret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : tick
+; PURPOSE   : one game step = the STATE MACHINE: calls the handler found in the jump table statetab[state*2]
+; INPUTS    : st = state number
+; OUTPUTS   : whatever the state handler changes
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP tick
+        inc word [fc]
+        mov bx,[st]
+        shl bx,1
+        call [statetab+bx]      ; JUMP TABLE: one handler per state number
+        cmp word [sndt],0       ; sound timer: switch the speaker off at 0
+        je .ns
+        dec word [sndt]
+        jnz .ns
+        in al,61h
+        and al,0FCh
+        out 61h,al
+.ns:    push es                 ; kp[] = 0 (key "just pressed" flags live one tick)
+        mov ax,cs
+        mov es,ax
+        mov di,kp
+        mov cx,128
+        xor al,al
+        rep stosb
+        pop es
+        ret
+
+; handler order = state numbers S_TITLE .. S_EXIT (see the EQUs at the top)
+statetab: dw stTitle, stPlay, stPause, stDying, stLife, stWin, stDone, stDone, stExit
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stTitle
+; PURPOSE   : state TITLE: Up/Down move the highlight, Enter starts or exits, Esc exits
+; INPUTS    : kp[] keys, sel
+; OUTPUTS   : st, sel
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stTitle
+        ; Up/Down move the highlight, Enter selects, Esc exits
+        mov al,[kp+K_UP]
+        or al,[kp+K_DOWN]
+        jz .t1
+        xor word [sel],1
+.t1:    cmp byte [kp+K_ENTER],0
+        je .t3
+        cmp word [sel],0
+        jne .t2
+        call newGame
+        mov word [st],S_PLAY
+        jmp short .t3
+.t2:    mov word [st],S_EXIT
+.t3:    cmp byte [kp+K_ESC],0
+        je .r
+        mov word [st],S_EXIT
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stPlay
+; PURPOSE   : state PLAYING: P pauses, Esc goes to the title, else runs one frame (playFrame)
+; INPUTS    : kp[] keys
+; OUTPUTS   : st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stPlay
+        cmp byte [kp+K_P],0     ; P = pause, Esc = title, otherwise one game frame
+        je .p1
+        mov word [st],S_PAUSE
+        ret
+.p1:    cmp byte [kp+K_ESC],0
+        je .p2
+        mov word [st],S_TITLE
+        ret
+.p2:    call playFrame
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stPause
+; PURPOSE   : state PAUSED: P resumes, Esc goes to the title; game is frozen
+; INPUTS    : kp[] keys
+; OUTPUTS   : st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stPause
+        ; P = resume, Esc = title; everything else frozen
+        cmp byte [kp+K_P],0
+        je .q1
+        mov word [st],S_PLAY
+        ret
+.q1:    cmp byte [kp+K_ESC],0
+        je .r
+        mov word [st],S_TITLE
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stDone
+; PURPOSE   : states LEVEL COMPLETE and GAME OVER: Enter goes back to the title
+; INPUTS    : kp[K_ENTER]
+; OUTPUTS   : st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stDone
+        cmp byte [kp+K_ENTER],0 ; LEVEL COMPLETE and GAME OVER: Enter = back to title
+        je .r
+        mov word [st],S_TITLE
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stExit
+; PURPOSE   : state EXIT: nothing to do, main loop sees it and leaves
+; INPUTS    : none
+; OUTPUTS   : none
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+stExit: ret                     ; main loop sees S_EXIT and leaves
+
+; ----------------------------------------------------------------------
+; PROCEDURE : sound
+; PURPOSE   : play a PC speaker tone (PIT channel 2); tick switches it off later
+; INPUTS    : stack: divisor, frames
+; OUTPUTS   : sndt
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+sound:  push bp
+        mov bp,sp
+        push ax
+        mov al,0B6h
+        out 43h,al
+        mov ax,[bp+6]
+        out 42h,al
+        mov al,ah
+        out 42h,al
+        in al,61h
+        or al,3
+        out 61h,al
+        mov ax,[bp+4]
+        mov [sndt],ax
+        pop ax
+        pop bp
+        ret 4
+
+; ----------------------------------------------------------------------
+; PROCEDURE : setpal
+; PURPOSE   : load the 40 game colours into the VGA DAC
+; INPUTS    : palette table 'pal'
+; OUTPUTS   : VGA palette
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP setpal
+        mov dx,3C8h
+        xor al,al
+        out dx,al
+        inc dx
+        mov si,pal
+        mov cx,40*3
+.l:     mov al,[si]
+        out dx,al
+        inc si
+        loop .l
+        ret
