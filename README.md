@@ -82,23 +82,6 @@ The work was split by **what is connected to what**, not by position in the file
 
 ---
 
-## 🛠️ Build and Run
-
-**Requirements:** NASM, and DOSBox 0.74-3 or later.
-
-```bash
-# Build
-nasm -f bin mario.asm -o mario.com
-```
-
-```
-# Run inside DOSBox
-mount c C:\path\to\project
-c:
-mario
-```
----
-
 ## ⚠️ Deviations from the Manual
 
 Every deviation from the manual and the reason for it:
