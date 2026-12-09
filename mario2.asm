@@ -898,3 +898,216 @@ WRAP updPop
 .n:     add bx,PSZ
         loop .l
         ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : playFrame
+; PURPOSE   : one PLAYING frame in the order of manual Section 5.13
+; INPUTS    : everything
+; OUTPUTS   : everything
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP playFrame
+        call updMario
+        cmp word [st],S_PLAY
+        je .farj2556        ; long jump: skip the jmp
+        jmp .r
+.farj2556:
+        call updEn
+        call updMush
+        call updEnMario
+        call updPop
+        inc word [tk]           ; 30 frames = 1 clock second
+        cmp word [tk],30
+        jl .t
+        mov word [tk],0
+        dec word [time]
+        jg .t
+        mov word [time],0
+        call die_hit
+.t:     cmp word [minv],0
+        jle .i
+        dec word [minv]
+.i:     mov ax,[my]
+        SAR4 ax
+        cmp ax,192              ; fell into a pit
+        jl .c
+        call die_pit
+.c:     call updCam
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putscore
+; PURPOSE   : 32-bit number to 6 decimal digits (stack pushes/pops)
+; INPUTS    : DX:AX = value, DI = buffer
+; OUTPUTS   : 6 digits at DI, DI advanced by 6
+; CHANGES   : DI only
+; ----------------------------------------------------------------------
+putscore:
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        mov si,10
+        mov bx,6
+.lp:    mov cx,ax               ; 32-bit DX:AX / 10 ; push the remainder
+        mov ax,dx
+        xor dx,dx
+        div si                  ; high / 10
+        xchg ax,cx              ; ax = low, cx = high quotient
+        div si                  ; (rem:low) / 10
+        push dx                 ; digit
+        mov dx,cx
+        dec bx
+        jnz .lp
+        mov cx,6                ; pop the 6 digits, most significant first
+.pp:    pop dx
+        add dl,'0'
+        mov [di],dl
+        inc di
+        loop .pp
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stDying
+; PURPOSE   : state DYING: death fall animation, then lives-1 and LIFE LOST or GAME OVER
+; INPUTS    : mvy, my, dtm, lives
+; OUTPUTS   : my, mvy, st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stDying
+        ; Mario falls off the screen, then a life is lost
+        mov ax,[mvy]
+        add ax,4
+        cmp ax,80
+        jle .d1
+        mov ax,80
+.d1:    mov [mvy],ax
+        add [my],ax
+        inc word [dtm]
+        cmp word [dtm],45
+        jl .r
+        dec word [lives]
+        cmp word [lives],0
+        jle .d2
+        mov word [st],S_LIFE
+        mov word [lt],0
+        ret
+.d2:    mov word [st],S_OVER
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stLife
+; PURPOSE   : state LIFE LOST: shows the 'lives left' card for 2 seconds, then restarts the level
+; INPUTS    : lt
+; OUTPUTS   : lt, st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stLife
+        inc word [lt]           ; "lives left" card for 2 seconds, then restart the level
+        cmp word [lt],60
+        jl .r
+        call resetLevel
+        mov word [st],S_PLAY
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : stWin
+; PURPOSE   : state WIN SEQUENCE: slide down the pole, walk to the castle, add time x 50 bonus
+; INPUTS    : wp, wt, my, mx, time
+; OUTPUTS   : score, bonus, st
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP stWin
+        ; slide down the pole, walk to the castle, add time bonus
+        cmp word [wp],0
+        jne .w2
+        mov bx,144
+        sub bx,[mh]
+        SHL4 bx                 ; (144-h) in 1/16 px
+        mov ax,[my]
+        add ax,64
+        cmp ax,bx
+        jle .w1
+        mov ax,bx
+.w1:    mov [my],ax
+        cmp ax,bx
+        jge .farj690        ; long jump: skip the jmp
+        jmp .r
+.farj690:
+        mov word [wp],1
+        mov word [wt],0
+        ret
+.w2:    add word [mx],32
+        inc word [wt]
+        cmp word [wt],30
+        jl .r
+        mov ax,[time]
+        mov bx,50
+        mul bx
+        mov [bonus],ax
+        mov bx,[score]
+        mov [pre],bx
+        mov bx,[score+2]
+        mov [pre+2],bx
+        push ax
+        call add_score          ; bonus points
+        mov word [st],S_DONE
+.r:     ret
+
+; DATA (part 2)
+PTS:    dw 100,200,400,500,800,1000,2000,4000,5000,8000
+
+score:  dw 0,0                  ; 32-bit, low word first
+pre:    dw 0,0
+coins:  dw 0
+lives:  dw 3
+time:   dw 300
+tk:     dw 0
+jh:     dw 0
+dtm:    dw 0
+lt:     dw 0
+wp:     dw 0
+wt:     dw 0
+bonus:  dw 0
+cam:    dw 0
+; Mario (1/16 px)
+mx:     dw 512
+my:     dw 2304
+mvx:    dw 0
+mvy:    dw 0
+mh:     dw 16
+mhp:    dw 1
+mf:     dw 1
+mg:     dw 1
+mpb:    dw 0
+minv:   dw 0
+mchain: dw 0
+mxs:    dw 0
+; scratch
+bhx:    dw 0
+bhy:    dw 0
+bhh:    dw 0
+bhyy:   dw 0
+recA:   dw 0,0,0,0
+recB:   dw 0,0,0,0
+tc:     dw 0
+tr:     dw 0
+c0:     dw 0
+c1:     dw 0
+r1:     dw 0
+rr:     dw 0
+cc:     dw 0
+actn:   dw 0
+ecnt:   dw 0
+esv:    dw 0
+efx:    dw 0
+pops:   times NPOP*PSZ db 0
+ens:    times NEN*ESZ db 0
+mush:   times NMUSH*MSZ db 0
+map:    times LW*LH db 0
