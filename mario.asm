@@ -1065,3 +1065,381 @@ drawstr:
         pop bx
         pop ax
         ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putstr
+; PURPOSE   : copy a zero-terminated literal into a text buffer
+; INPUTS    : SI = literal, DI = buffer position
+; OUTPUTS   : DI advanced past the text
+; CHANGES   : DI only
+; ----------------------------------------------------------------------
+putstr: push ax                 ; SI = literal
+        push si
+.l:     mov al,[si]
+        or al,al
+        jz .e
+        mov [di],al
+        inc si
+        inc di
+        jmp .l
+.e:     pop si
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putnum
+; PURPOSE   : number to decimal text: repeated division by 10, remainders pushed on the stack and popped in reverse
+; INPUTS    : AX = value, CX = digits, DL = fill char for leading zeros, DI = buffer
+; OUTPUTS   : text at DI, DI advanced by CX
+; CHANGES   : DI only
+; ----------------------------------------------------------------------
+putnum: push ax
+        push bx
+        push cx
+        push dx
+        push si
+        mov [pnfill],dl
+        mov [pndig],cx
+        mov si,10
+.div:   xor dx,dx               ; repeated division by 10: push each remainder
+        div si
+        push dx
+        loop .div
+        mov cx,[pndig]          ; pop them back: most significant digit first
+        mov byte [pnlead],1
+.pp:    pop dx
+        add dl,'0'
+        cmp cx,1
+        je .out                 ; the last digit is always written
+        cmp byte [pnlead],0
+        je .out
+        cmp dl,'0'
+        jne .nz
+        mov dl,[pnfill]         ; leading zero -> fill character
+        jmp short .out
+.nz:    mov byte [pnlead],0
+.out:   mov [di],dl
+        inc di
+        loop .pp
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putnuma
+; PURPOSE   : like putnum with as many digits as needed
+; INPUTS    : AX = value, DI = buffer
+; OUTPUTS   : text at DI, DI advanced
+; CHANGES   : DI only
+; ----------------------------------------------------------------------
+putnuma:                        ; AX = value, as many digits as needed
+        push bx
+        push cx
+        push dx
+        push ax
+        mov bx,10
+        mov cx,1
+.l:     cmp ax,10
+        jb .d
+        xor dx,dx
+        div bx
+        inc cx
+        jmp .l
+.d:     pop ax
+        mov dl,'0'
+        call putnum
+        pop dx
+        pop cx
+        pop bx
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawTitle
+; PURPOSE   : draw the TITLE screen (names of the team are here)
+; INPUTS    : sel
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawTitle
+        mov al,C_SKY
+        call clrscr
+        mov word [tt],2                 ; brick frame
+        mov word [scc],0
+.t1:    mov ax,[scc]
+        SHL4 ax
+        mov [ox],ax
+        mov word [oy],0
+        call drawtile
+        mov word [oy],184
+        call drawtile
+        inc word [scc]
+        cmp word [scc],20
+        jl .t1
+        mov word [srr],1
+.t2:    mov ax,[srr]
+        SHL4 ax
+        mov [oy],ax
+        mov word [ox],0
+        call drawtile
+        mov word [ox],304
+        call drawtile
+        inc word [srr]
+        cmp word [srr],12
+        jl .t2
+        mov word [scc],1                ; ground strip
+.t3:    mov ax,[scc]
+        SHL4 ax
+        mov [ox],ax
+        mov word [oy],160
+        mov word [tt],1
+        call drawtile
+        RECTO 0,16,16,8,C_DIRT
+        inc word [scc]
+        cmp word [scc],19
+        jge .farj3253        ; long jump: skip the jmp
+        jmp .t3
+.farj3253:
+        TXTS "SUPER MARIO",163,37,C_TSHAD,3,1
+        TXTS "SUPER MARIO",162,36,C_GOLD,3,1
+        TXTS "SUPER MARIO",160,34,C_RED,3,1
+        TXTS "E N G I N E",160,64,C_WHITE,1,1
+        RECT 90,90,140,50,C_WHITE
+        RECT 92,92,136,46,C_BLACK
+        cmp word [sel],0
+        jne .m0
+        TXTS "> START GAME",105,100,C_GOLD,1,0
+        jmp       .m1
+.m0:    TXTS "  START GAME",105,100,C_WHITE,1,0
+.m1:    cmp word [sel],1
+        jne .m2
+        TXTS "> EXIT",105,120,C_GOLD,1,0
+        jmp short .m3
+.m2:    TXTS "  EXIT",105,120,C_WHITE,1,0
+.m3:    TXTS "Group #00 | Ali, Tayyab, Wahaaj",160,166,C_WHITE,1,1
+        mov word [ox],40                ; decoration: Mario + goomba
+        mov word [oy],144
+        mov word [dmh],16
+        mov word [dmf],1
+        mov word [dmp],0
+        call drawmario
+        mov word [ox],260
+        mov word [oy],144
+        mov di,tmpE
+        call drawenemy
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawLife
+; PURPOSE   : draw the LIFE LOST screen (world, Mario icon, lives left)
+; INPUTS    : lives
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawLife
+        mov al,C_BLACK
+        call clrscr
+        TXTS "WORLD 1-1",160,60,C_WHITE,2,1
+        mov word [ox],120
+        mov word [oy],100
+        mov word [dmh],16
+        mov word [dmf],1
+        mov word [dmp],0
+        call drawmario
+        mov di,sbuf
+        PUTS "x "
+        mov ax,[lives]
+        call putnuma
+        ENDS
+        TXT sbuf,160,104,C_WHITE,2,0
+        TXTS "LIVES LEFT",160,140,C_GOLD,1,1
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawOver
+; PURPOSE   : draw the GAME OVER screen
+; INPUTS    : score, coins, time
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawOver
+        mov al,C_BLACK
+        call clrscr
+        FRAME 29,29,262,142,2,C_RED
+        TXTS "GAME OVER",160,62,C_GOVER,2,1
+        mov di,sbuf
+        PUTS "Final Score: "
+        mov ax,[score]
+        mov dx,[score+2]
+        call putscore
+        ENDS
+        TXT sbuf,160,102,C_WHITE,1,1
+        mov di,sbuf
+        PUTS "Coins: "
+        mov ax,[coins]
+        call putnuma
+        PUTS "     Time: "
+        mov ax,[time]
+        mov cx,3
+        mov dl,'0'
+        call putnum
+        ENDS
+        TXT sbuf,160,122,C_GOLD,1,1
+        TXTS "Press ENTER for the title",160,146,C_PIPEH,1,1
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawDone
+; PURPOSE   : draw the LEVEL COMPLETE screen with the time bonus
+; INPUTS    : pre, coins, time, bonus, score
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawDone
+        mov al,C_NAVY
+        call clrscr
+        FRAME 23,23,274,154,3,C_GOLD
+        TXTS "LEVEL COMPLETE!",160,40,C_GOLD,2,1
+        TXTS "SCORE",56,74,C_WHITE,1,0
+        mov di,sbuf
+        mov ax,[pre]
+        mov dx,[pre+2]
+        call putscore
+        ENDS
+        TXT sbuf,152,74,C_WHITE,1,0
+        TXTS "COINS",56,90,C_WHITE,1,0
+        mov di,sbuf
+        PUTS "x "
+        mov ax,[coins]
+        call putnuma
+        ENDS
+        TXT sbuf,152,90,C_WHITE,1,0
+        TXTS "TIME LEFT",56,106,C_WHITE,1,0
+        mov di,sbuf
+        mov ax,[time]
+        call putnuma
+        PUTS "  x 50 = "
+        mov ax,[bonus]
+        call putnuma
+        ENDS
+        TXT sbuf,152,106,C_WHITE,1,0
+        TXTS "TIME BONUS",56,122,C_WHITE,1,0
+        mov di,sbuf
+        PUTS "+ "
+        mov ax,[bonus]
+        call putnuma
+        ENDS
+        TXT sbuf,152,122,C_WHITE,1,0
+        TXTS "FINAL SCORE",56,138,C_WHITE,1,0
+        mov di,sbuf
+        mov ax,[score]
+        mov dx,[score+2]
+        call putscore
+        ENDS
+        TXT sbuf,152,138,C_GOLD,1,0
+        TXTS "Press ENTER to continue",160,160,C_PIPEH,1,1
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawPause
+; PURPOSE   : draw the PAUSED box
+; INPUTS    : none
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawPause
+        RECT 90,76,140,48,C_WHITE
+        RECT 92,78,136,44,C_BLACK
+        TXTS "P A U S E D",160,86,C_GOLD,1,1
+        TXTS "P to resume",160,108,C_WHITE,1,1
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : draw
+; PURPOSE   : draw dispatcher: calls the draw routine found in the jump table drawtab[state*2]
+; INPUTS    : st
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP draw
+        mov ax,[bbseg]
+        mov es,ax
+        mov bx,[st]
+        shl bx,1
+        call [drawtab+bx]       ; JUMP TABLE indexed by the state number
+        mov ax,cs
+        mov es,ax
+        ret
+
+drawtab: dw drawTitle, drawscene, drawPausedScene, drawscene, drawLife
+         dw drawscene, drawDone, drawOver, drawNothing
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawPausedScene
+; PURPOSE   : PAUSED state picture: the frozen game plus the PAUSED box
+; INPUTS    : none
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawPausedScene
+        ; the frozen game picture with the PAUSED box on it
+        call drawscene
+        call drawPause
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawNothing
+; PURPOSE   : EXIT state: nothing to draw
+; INPUTS    : none
+; OUTPUTS   : none
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+drawNothing:
+        ret
+
+; DATA  (part 1)
+bye:    db 'Program ended - thanks for playing!',13,10,'$'
+
+; timer / sprite scratch
+old8:   dw 0,0
+ticks:  dw 0
+lastt:  dw 0
+chain:  db 0
+sprrow: dw 0
+sprsrc: dw 0
+sprcnt: dw 0
+; input
+keys:   times 128 db 0
+kp:     times 128 db 0
+ext:    db 0
+old9:   dw 0,0
+; engine state
+bbseg:  dw 0
+st:     dw S_TITLE
+sel:    dw 0
+fc:     dw 0
+; graphics scratch
+tx:     dw 0
+ty:     dw 0
+tcol:   dw 0
+tscale: dw 1
+talign: dw 0
+fptr:   dw 0
+prow:   dw 0
+pcol:   dw 0
+pbits:  db 0
+pnfill: db 0
+pndig:  dw 0
+pnlead: db 0
+sndt:   dw 0                   ; frames left of the current sound
+sbuf:   times 48 db 0
+font:   times 1024 db 0
+
+; ######################################################################
+; #  PART 2 and PART 3 are in their own files; they are pasted here by #
+; #  the assembler, in the same order as in the original single file.  #
+; ######################################################################
+%include "mario2.asm"
+%include "mario3.asm"
