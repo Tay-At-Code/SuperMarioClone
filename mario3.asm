@@ -974,3 +974,387 @@ WRAP drawscene
         mov ax,C_HEART
 .h2:    TXT hearts,278,9,ax,1,0
         ret
+; DATA (part 3)
+; palette colours (setpal in mario.asm loads them)
+; 32-colour palette, 8-bit RGB (the VGA DAC takes 6 bits)
+%macro RGB 3
+        db %1>>2,%2>>2,%3>>2
+%endmacro
+pal:    RGB 0x00,0x00,0x00      ; 0  black
+        RGB 0x5c,0x94,0xfc      ; 1  sky
+        RGB 0xff,0xff,0xff      ; 2  white
+        RGB 0xa8,0x5a,0x1c      ; 3  dirt
+        RGB 0x2f,0xa8,0x20      ; 4  grass
+        RGB 0xc8,0x4c,0x0c      ; 5  brick
+        RGB 0xe8,0xa0,0x20      ; 6  ? block
+        RGB 0x7a,0x5a,0x30      ; 7  used block
+        RGB 0x8c,0x6a,0x3a      ; 8  used block (inner)
+        RGB 0x18,0xa0,0x18      ; 9  pipe
+        RGB 0x80,0xe0,0x80      ; 10 pipe highlight / light green
+        RGB 0x0c,0x68,0x0c      ; 11 pipe dark
+        RGB 0xc8,0x98,0x50      ; 12 stair block
+        RGB 0x4a,0x2a,0x10      ; 13 stair edge
+        RGB 0xf8,0xd8,0x20      ; 14 coin / koopa head
+        RGB 0x20,0x80,0x20      ; 15 flag pole
+        RGB 0xd8,0x28,0x00      ; 16 red
+        RGB 0xf8,0xb8,0x78      ; 17 skin
+        RGB 0x20,0x38,0xe8      ; 18 overalls blue
+        RGB 0x6a,0x30,0x00      ; 19 shoes
+        RGB 0xa0,0x50,0x10      ; 20 goomba body
+        RGB 0xf0,0xc8,0x90      ; 21 goomba face
+        RGB 0x18,0xb0,0x28      ; 22 koopa green
+        RGB 0xa0,0xf0,0xa0      ; 23 koopa shell
+        RGB 0xf0,0xa0,0x00      ; 24 koopa feet
+        RGB 0xe8,0x30,0x30      ; 25 mushroom red
+        RGB 0xf8,0xd8,0xa0      ; 26 mushroom stem
+        RGB 0xff,0xcc,0x00      ; 27 gold text
+        RGB 0xff,0x33,0x33      ; 28 heart
+        RGB 0x55,0x55,0x55      ; 29 grey
+        RGB 0x00,0x00,0x28      ; 30 navy
+        RGB 0xe0,0x30,0x00      ; 31 game-over red
+        RGB 0x20,0x10,0x10      ; 32 sprite outline
+        RGB 0xb8,0xd8,0xff      ; 33 cloud shade
+        RGB 0x30,0xc0,0x38      ; 34 bush
+        RGB 0x0c,0x70,0x18      ; 35 bush dark
+        RGB 0x7a,0x3c,0x10      ; 36 dirt dots
+        RGB 0x1c,0x78,0x14      ; 37 dark grass
+        RGB 0x70,0x10,0x00      ; 38 title shadow
+        RGB 0xc8,0x88,0x00      ; 39 coin shade
+
+; enemy list and original level map (Section 5.15)
+EN:     dw 0,18, 0,30, 0,37, 0,46, 1,25, 1,39    ; (type 0=goomba 1=koopa, column)
+
+; level: 60 x 12 tile codes (Appendix A.2)
+; 0 air 1 ground 2 brick 3 ?coin 4 ?mushroom 5 used 6-9 pipe 10 stair
+; 11 coin 12 flag pole
+map0:
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   ; row 0
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   ; row 1
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,0,0   ; row 2
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,0,0   ; row 3
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,0,0   ; row 4
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,0,0   ; row 5
+        db 0,0,0,0,0,0,0,0,0,3,0,0,4,0,2,2,3,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,11,11,2,2,3,4,2,0,0,0,10,0,0,0,0,12,0,0   ; row 6
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,11,11,0,0,0,0,0,0,0,0,0,0,0,6,7,0,0,11,11,11,0,0,0,0,0,0,0,0,0,0,10,10,0,0,0,0,12,0,0   ; row 7
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,7,0,0,0,0,8,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,10,0,0,0,0,12,0,0   ; row 8
+        db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,9,0,0,0,0,8,9,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,10,10,0,0,0,0,10,0,0   ; row 9
+        db 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1   ; row 10
+        db 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1   ; row 11
+
+
+
+; scenery positions: clouds (world x at half speed, y), bushes (world x)
+clouds: dw 24,40, 130,66, 232,30, 340,58, 440,34, 530,70, 610,42, -1
+bushes: dw 64,250,500,720,-1
+hearts: db 3,0
+tmpE:   dw 0,0,0,0,-1,0,0,0,0,0         ; a plain goomba for the title screen
+tt:     dw 0
+ox:     dw 0
+oy:     dw 0
+dmh:    dw 16
+dmf:    dw 1
+dmp:    dw 0
+v1:     dw 0
+v2:     dw 0
+v3:     dw 0
+v4:     dw 0
+sc0:    dw 0
+scoff:  dw 0
+scc:    dw 0
+srr:    dw 0
+dcnt:   dw 0
+
+; ---- sprite art: one number per pixel (palette index), 0 = transparent.
+; The letters below are just colour names so the art can be read and edited.
+%define _ 0
+%define R C_RED
+%define S C_SKIN
+%define B C_BLUE
+%define N C_SHOE
+%define K C_OUT
+%define W C_WHITE
+%define Y C_YELLOW
+%define G C_KGREEN
+%define L C_KSHELL
+%define F C_KFEET
+%define M C_MRED
+%define T C_MSTEM
+%define O C_GBODY
+%define C C_GFACE
+%define D C_COIN2
+sprSmall:
+        ; small_stand
+        db _,_,_,_,_,R,R,R,R,R,_,_,_,_,_,_
+        db _,_,_,_,R,R,R,R,R,R,R,R,R,_,_,_
+        db _,_,_,_,N,N,N,S,S,N,S,_,_,_,_,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,_,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_
+        db _,_,_,_,R,R,B,R,R,R,_,_,_,_,_,_
+        db _,_,_,R,R,R,B,R,R,B,R,R,R,_,_,_
+        db _,_,R,R,R,R,B,B,B,B,R,R,R,R,_,_
+        db _,_,S,S,R,B,Y,B,B,Y,B,R,S,S,_,_
+        db _,_,S,S,S,B,B,B,B,B,B,S,S,S,_,_
+        db _,_,S,S,B,B,B,B,B,B,B,B,S,S,_,_
+        db _,_,_,_,B,B,B,_,_,B,B,B,_,_,_,_
+        db _,_,_,N,N,N,_,_,_,_,N,N,N,_,_,_
+        db _,_,N,N,N,N,_,_,_,_,N,N,N,N,_,_
+        ; small_run
+        db _,_,_,_,_,R,R,R,R,R,_,_,_,_,_,_
+        db _,_,_,_,R,R,R,R,R,R,R,R,R,_,_,_
+        db _,_,_,_,N,N,N,S,S,N,S,_,_,_,_,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,_,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,_,_,R,R,S,S,S,S,S,_,_,_,_,_
+        db _,_,_,R,R,R,R,B,R,R,R,B,_,_,_,_
+        db _,_,R,R,R,R,R,B,R,R,B,R,R,_,_,_
+        db _,_,S,S,R,R,B,B,B,B,B,B,R,_,_,_
+        db _,_,S,S,S,B,Y,B,B,Y,B,B,B,_,_,_
+        db _,_,_,S,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,_,B,B,B,B,B,B,B,B,_,_,_,_
+        db _,_,_,N,N,B,B,B,_,B,B,B,B,_,_,_
+        db _,_,N,N,N,N,_,_,_,_,N,N,N,N,_,_
+        db _,_,N,N,N,_,_,_,_,_,_,_,_,N,N,_
+        ; small_jump
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,S,S,S
+        db _,_,_,_,_,R,R,R,R,R,_,_,S,S,S,S
+        db _,_,_,_,R,R,R,R,R,R,R,R,R,S,S,S
+        db _,_,_,_,N,N,N,S,S,N,S,S,S,S,S,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,S,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,R,R,R,R,B,R,R,R,B,_,_,_,_,_
+        db _,R,R,R,R,R,R,B,R,R,B,R,R,R,_,_
+        db S,S,R,R,R,R,B,B,B,B,B,R,R,R,_,_
+        db S,S,S,R,B,B,Y,B,B,Y,B,B,R,_,_,_
+        db _,S,S,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,N,N,N,B,_,_,_,_,B,B,B,N,N,_
+        db _,N,N,N,N,_,_,_,_,_,_,_,N,N,N,N
+        db _,N,N,N,_,_,_,_,_,_,_,_,_,N,N,_
+sprSuper:
+        ; super_stand
+        db _,_,_,_,_,_,R,R,R,R,R,_,_,_,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,R,_
+        db _,_,_,_,N,N,N,S,S,N,S,_,_,_,_,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,_,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_
+        db _,_,_,_,R,R,B,R,R,R,_,_,_,_,_,_
+        db _,_,_,R,R,R,B,R,R,B,R,R,R,_,_,_
+        db _,_,R,R,R,R,B,B,B,B,R,R,R,R,_,_
+        db _,_,R,R,R,B,Y,B,B,Y,B,R,R,R,_,_
+        db _,_,R,R,B,B,B,B,B,B,B,B,R,R,_,_
+        db _,_,S,S,B,B,B,B,B,B,B,B,S,S,_,_
+        db _,_,S,S,B,B,B,B,B,B,B,B,S,S,_,_
+        db _,_,_,S,S,B,B,B,B,B,B,S,S,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,N,N,N,N,N,_,_,N,N,N,N,N,_,_
+        db _,N,N,N,N,N,N,_,_,N,N,N,N,N,N,_
+        db _,N,N,N,N,N,N,_,_,N,N,N,N,N,N,_
+        db _,N,N,N,N,N,N,_,_,N,N,N,N,N,N,_
+        ; super_run
+        db _,_,_,_,_,_,R,R,R,R,R,_,_,_,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,R,_
+        db _,_,_,_,N,N,N,S,S,N,S,_,_,_,_,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,_,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_
+        db _,_,_,_,R,R,B,R,R,R,_,_,_,_,_,_
+        db _,_,_,R,R,R,B,R,R,B,R,R,R,_,_,_
+        db _,_,R,R,R,R,B,B,B,B,R,R,R,R,_,_
+        db _,R,R,R,R,B,Y,B,B,Y,B,R,R,R,_,_
+        db _,R,R,R,B,B,B,B,B,B,B,B,R,S,S,_
+        db _,S,S,S,B,B,B,B,B,B,B,B,R,S,S,_
+        db _,_,S,S,B,B,B,B,B,B,B,B,_,S,S,_
+        db _,_,_,_,B,B,B,B,B,B,B,B,_,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,_,_,_,B,B,B,B,_,_
+        db _,_,B,B,B,B,_,_,_,_,B,B,B,B,_,_
+        db _,_,B,B,B,B,_,_,_,_,_,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db N,N,N,N,N,_,_,_,_,_,_,N,N,N,N,N
+        db N,N,N,N,N,N,_,_,_,_,N,N,N,N,N,N
+        db _,N,N,N,N,N,_,_,_,_,N,N,N,N,N,N
+        db _,_,_,_,_,_,_,_,_,_,N,N,N,N,N,N
+        ; super_jump
+        db _,_,_,_,_,_,R,R,R,R,R,_,_,_,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,_,_
+        db _,_,_,_,_,R,R,R,R,R,R,R,R,R,R,_
+        db _,_,_,_,N,N,N,S,S,N,S,_,_,_,_,_
+        db _,_,_,N,S,N,S,S,S,N,S,S,S,_,_,_
+        db _,_,_,N,S,N,N,S,S,S,N,S,S,S,_,_
+        db _,_,_,N,N,S,S,S,S,N,N,N,N,_,_,_
+        db _,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_
+        db _,_,_,_,R,R,B,R,R,R,_,_,_,_,_,_
+        db _,_,_,R,R,R,B,R,R,B,R,R,R,R,_,_
+        db _,_,R,R,R,R,B,B,B,B,R,R,R,R,S,_
+        db _,_,R,R,R,B,Y,B,B,Y,B,R,R,S,S,_
+        db _,_,R,R,B,B,B,B,B,B,B,B,R,S,S,_
+        db _,S,S,R,B,B,B,B,B,B,B,B,S,S,_,_
+        db _,S,S,_,B,B,B,B,B,B,B,B,_,_,_,_
+        db _,_,_,_,B,B,B,B,B,B,B,B,_,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,_,_,_
+        db _,_,_,B,B,B,B,B,B,B,B,B,B,B,_,_
+        db _,_,_,B,B,B,B,_,_,B,B,B,B,B,_,_
+        db _,_,B,B,B,B,_,_,_,B,B,B,B,B,B,_
+        db _,_,B,B,B,B,_,_,_,_,B,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db _,B,B,B,B,_,_,_,_,_,_,B,B,B,B,_
+        db B,B,B,B,_,_,_,_,_,_,_,B,B,B,B,_
+        db B,B,B,B,_,_,_,_,_,_,_,B,B,B,B,_
+        db N,N,N,N,N,_,_,_,_,_,N,N,N,N,N,N
+        db N,N,N,N,N,N,_,_,_,_,N,N,N,N,N,N
+        db _,N,N,N,N,N,_,_,_,_,N,N,N,N,N,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+sprGoomba:
+        ; goomba
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,O,O,O,O,_,_,_,_,_,_
+        db _,_,_,_,O,O,O,O,O,O,O,O,_,_,_,_
+        db _,_,_,O,O,O,O,O,O,O,O,O,O,_,_,_
+        db _,_,O,O,O,O,O,O,O,O,O,O,O,O,_,_
+        db _,O,O,K,K,O,O,O,O,O,O,K,K,O,O,_
+        db _,O,O,O,K,K,O,O,O,O,K,K,O,O,O,_
+        db O,O,O,W,W,K,O,O,O,O,K,W,W,O,O,O
+        db O,O,O,W,W,W,O,O,O,O,W,W,W,O,O,O
+        db O,O,O,W,K,W,O,O,O,O,W,K,W,O,O,O
+        db _,O,O,O,O,O,O,O,O,O,O,O,O,O,O,_
+        db _,_,O,O,O,C,C,C,C,C,C,O,O,O,_,_
+        db _,_,_,_,C,C,C,C,C,C,C,C,_,_,_,_
+        db _,_,_,K,C,C,C,C,C,C,C,C,K,_,_,_
+        db _,_,K,K,K,K,_,_,_,_,K,K,K,K,_,_
+        db _,_,K,K,K,_,_,_,_,_,_,K,K,K,_,_
+sprGoombaFlat:
+        ; goomba_flat
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,O,O,O,O,O,O,O,O,_,_,_,_
+        db _,_,O,O,O,O,O,O,O,O,O,O,O,O,_,_
+        db _,O,O,K,W,O,O,O,O,O,O,W,K,O,O,_
+        db _,O,O,O,O,O,O,O,O,O,O,O,O,O,O,_
+        db _,_,C,C,C,C,C,C,C,C,C,C,C,C,_,_
+        db _,_,K,K,K,K,_,_,_,_,K,K,K,K,_,_
+sprKoopa:
+        ; koopa
+        db _,_,_,_,Y,Y,Y,Y,Y,_,_,_,_,_,_,_
+        db _,_,_,Y,Y,Y,Y,Y,Y,Y,_,_,_,_,_,_
+        db _,_,_,Y,W,K,Y,Y,Y,Y,_,_,_,_,_,_
+        db _,_,_,Y,Y,Y,Y,Y,Y,Y,Y,_,_,_,_,_
+        db _,_,_,_,Y,Y,Y,Y,Y,_,_,_,_,_,_,_
+        db _,_,_,K,G,G,G,G,G,K,K,_,_,_,_,_
+        db _,_,K,G,L,L,G,G,L,L,G,K,_,_,_,_
+        db _,K,G,L,G,G,L,L,G,G,L,G,K,_,_,_
+        db _,K,G,G,L,L,G,G,L,L,G,G,K,_,_,_
+        db _,K,G,L,L,G,G,L,L,G,G,G,K,_,_,_
+        db _,_,K,G,G,G,G,G,G,G,G,K,_,_,_,_
+        db _,_,K,F,F,G,G,G,G,G,F,K,_,_,_,_
+        db _,K,F,F,F,K,K,K,K,K,F,F,K,_,_,_
+        db _,K,F,F,F,K,_,_,_,K,F,F,F,K,_,_
+        db _,_,K,K,K,_,_,_,_,_,K,K,K,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+sprShell:
+        ; shell
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,K,K,K,K,_,_,_,_,_,_
+        db _,_,_,_,K,K,G,G,G,G,K,K,_,_,_,_
+        db _,_,_,K,G,G,L,L,G,G,L,G,K,_,_,_
+        db _,_,K,G,G,L,G,G,L,L,G,G,G,K,_,_
+        db _,_,K,G,L,L,G,G,L,L,G,G,G,K,_,_
+        db _,_,K,G,G,G,G,G,G,G,G,G,G,K,_,_
+        db _,_,K,L,L,L,L,L,L,L,L,L,L,K,_,_
+        db _,_,K,W,K,W,K,W,K,W,K,W,W,K,_,_
+        db _,_,_,K,K,K,K,K,K,K,K,K,K,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+sprMush:
+        ; mush
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,M,M,M,M,M,M,_,_,_,_,_
+        db _,_,_,M,M,M,W,W,W,M,M,M,M,_,_,_
+        db _,_,M,M,M,W,W,W,W,M,M,M,M,M,_,_
+        db _,M,M,M,M,W,W,W,W,M,M,W,W,M,M,_
+        db _,M,W,W,M,M,W,W,M,M,M,W,W,W,M,_
+        db M,M,W,W,W,M,M,M,M,M,M,W,W,W,M,M
+        db M,M,W,W,W,M,M,M,M,M,M,M,W,W,M,M
+        db M,M,M,W,M,M,M,M,M,M,M,M,M,M,M,M
+        db _,M,M,M,M,M,M,M,M,M,M,M,M,M,M,_
+        db _,_,_,K,K,T,T,T,T,T,T,K,K,_,_,_
+        db _,_,_,_,T,T,K,T,T,K,T,T,_,_,_,_
+        db _,_,_,_,T,T,K,T,T,K,T,T,_,_,_,_
+        db _,_,_,_,T,T,T,T,T,T,T,T,_,_,_,_
+        db _,_,_,_,_,T,T,T,T,T,T,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+sprCoin:
+        ; coin
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,Y,Y,Y,Y,_,_,_,_,_,_
+        db _,_,_,_,_,Y,Y,Y,Y,Y,Y,_,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,W,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,Y,Y,Y,Y,Y,D,D,Y,_,_,_,_
+        db _,_,_,_,_,Y,Y,Y,Y,Y,Y,_,_,_,_,_
+        db _,_,_,_,_,_,Y,Y,Y,Y,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+        db _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_
+%undef _
+%undef R
+%undef S
+%undef B
+%undef N
+%undef K
+%undef W
+%undef Y
+%undef G
+%undef L
+%undef F
+%undef M
+%undef T
+%undef O
+%undef C
+%undef D
