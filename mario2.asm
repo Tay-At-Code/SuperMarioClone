@@ -433,3 +433,468 @@ WRAP mbox
         mov ax,[mh]
         mov [bhh],ax
         jmp boxHit
+
+
+; ----------------------------------------------------------------------
+; PROCEDURE : die_hit
+; PURPOSE   : Mario dies from an enemy / clock: small hop first
+; INPUTS    : none
+; OUTPUTS   : st = S_DYING, mvy
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP die_hit
+        xor ax,ax
+        jmp short die
+; ----------------------------------------------------------------------
+; PROCEDURE : die_pit
+; PURPOSE   : Mario dies in a pit: just keeps falling
+; INPUTS    : none
+; OUTPUTS   : st = S_DYING, mvy
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP die_pit
+        mov ax,1
+; ----------------------------------------------------------------------
+; PROCEDURE : die
+; PURPOSE   : start the DYING state (only from PLAYING) and play the death sound
+; INPUTS    : AX = 0 hit/clock, 1 pit
+; OUTPUTS   : st, dtm, mvx, mvy
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP die
+        cmp word [st],S_PLAY
+        jne .r
+        push ax
+        SND 5424,20
+        pop ax
+        mov word [st],S_DYING
+        mov word [dtm],0
+        mov word [mvx],0
+        or ax,ax
+        jnz .pit
+        mov word [mvy],-78      ; -4.9 : the little death hop
+        ret
+.pit:   mov word [mvy],0
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : hurt
+; PURPOSE   : Mario touched by an enemy: Super becomes Small (2 s blink), Small dies
+; INPUTS    : mhp, minv
+; OUTPUTS   : mhp, mh, my, minv or death
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP hurt
+        cmp word [minv],0
+        jg .r
+        cmp word [mhp],2
+        jne .d
+        mov word [mhp],1        ; big -> small, 2 s invincibility
+        mov word [mh],16
+        add word [my],256
+        mov word [minv],60
+        ret
+.d:     call die_hit
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : trigger
+; PURPOSE   : Mario's head hit a block from below: break brick, coin, mushroom
+; INPUTS    : AX = column, BX = row
+; OUTPUTS   : map, score, coins, mush, pops
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP trigger
+        ; AX = column, BX = row of the block bumped
+        cmp bx,0
+        jge .skip20        ; jump is far, so skip over a jmp
+        jmp .r
+.skip20:
+        cmp bx,LH
+        jl .skip19        ; jump is far, so skip over a jmp
+        jmp .r
+.skip19:
+        cmp ax,0
+        jge .skip18        ; jump is far, so skip over a jmp
+        jmp .r
+.skip18:
+        cmp ax,LW
+        jl .skip17        ; jump is far, so skip over a jmp
+        jmp .r
+.skip17:
+        mov [tc],ax
+        mov [tr],bx
+        mov cx,ax
+        mov ax,bx
+        mov dx,LW
+        mul dx
+        add ax,cx
+        mov si,ax
+        mov al,[map+si]
+        cmp al,2                ; brick: breaks only for big Mario
+        jne .q
+        cmp word [mhp],2
+        je .farx1852        ; long jump: skip the jmp
+        jmp .r
+.farx1852:
+        mov byte [map+si],0
+        SCORE 50
+        ret
+.q:     cmp al,3                ; ? block with coin
+        jne .m
+        mov byte [map+si],5
+        call addCoin
+        mov ax,[tc]             ; the coin jumps out of the block
+        SHL4 ax
+        mov bx,[tr]
+        dec bx
+        SHL4 bx
+        push ax
+        push bx
+        xor ax,ax
+        push ax
+        call startPop
+        SND 905,6
+        SCORE 200
+        ret
+.m:     cmp al,4                ; ? block with mushroom
+        je .farj1856        ; long jump: skip the jmp
+        jmp .r
+.farj1856:
+        mov byte [map+si],5
+        mov bx,mush
+        mov cx,NMUSH
+.f:     cmp word [bx+M_DEAD],0
+        je .nx
+        mov ax,[tc]             ; free slot: x = col*16, y = row*16-16
+        SHL4 ax
+        SHL4 ax
+        mov [bx+M_X],ax
+        mov ax,[tr]             ; starts inside the block and slides up
+        SHL4 ax
+        SHL4 ax
+        mov [bx+M_Y],ax
+        mov word [bx+M_EM],16
+        mov word [bx+M_VX],16
+        mov word [bx+M_VY],0
+        mov word [bx+M_DEAD],0
+        ret
+.nx:    add bx,MSZ
+        loop .f
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : updMario
+; PURPOSE   : Mario: keys, acceleration, friction, jump, gravity, move X then Y with tile collision, coins, flag pole
+; INPUTS    : keys[], kp[], map
+; OUTPUTS   : mx, my, mvx, mvy, mg, ...
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP updMario
+        mov ax,[mh]             ; m.pb = m.y + m.h  (feet of previous frame)
+        SHL4 ax
+        add ax,[my]
+        mov [mpb],ax
+        mov word [mxs],24       ; walk 1.5
+        cmp byte [keys+K_LSHIFT],0
+        je .a0
+        mov word [mxs],40       ; run 2.5
+.a0:    cmp byte [keys+K_RIGHT],0
+        je .chkL
+        cmp byte [keys+K_LEFT],0
+        jne .decel
+        mov ax,2                ; accelerate right (turning = 0.25)
+        cmp word [mvx],0
+        jge .r1
+        mov ax,4
+.r1:    add [mvx],ax
+        mov word [mf],1
+        jmp       .clamp
+.chkL:  cmp byte [keys+K_LEFT],0
+        je .decel
+        mov ax,2                ; accelerate left
+        cmp word [mvx],0
+        jle .l1
+        mov ax,4
+.l1:    sub [mvx],ax
+        mov word [mf],-1
+        jmp short .clamp
+.decel: mov ax,[mvx]            ; friction 0.0625
+        cmp ax,1
+        jle .dn1
+        dec ax
+        jmp short .dset
+.dn1:   cmp ax,-1
+        jge .dz
+        inc ax
+        jmp short .dset
+.dz:    xor ax,ax
+.dset:  mov [mvx],ax
+.clamp: mov ax,[mvx]
+        cmp ax,[mxs]
+        jle .c1
+        mov ax,[mxs]
+.c1:    mov bx,[mxs]
+        neg bx
+        cmp ax,bx
+        jge .c2
+        mov ax,bx
+.c2:    mov [mvx],ax
+        ; jump (hold = higher)
+        mov al,[keys+K_SPACE]
+        or al,[kp+K_SPACE]
+        jz .nj
+        cmp word [jh],0
+        jne .nj
+        cmp word [mg],0
+        je .nj
+        mov word [mvy],-88      ; -5.5
+        mov word [mg],0
+        SND 1356,4
+.nj:    xor ax,ax
+        cmp byte [keys+K_SPACE],0
+        je .j0
+        inc ax
+.j0:    mov [jh],ax
+        cmp byte [keys+K_SPACE],0
+        jne .gr
+        cmp word [mvy],-32      ; released early: cut the jump (-2)
+        jge .gr
+        mov word [mvy],-32
+.gr:    mov ax,[mvy]            ; gravity, terminal velocity 4
+        add ax,4
+        cmp ax,64
+        jle .gv
+        mov ax,64
+.gv:    mov [mvy],ax
+        ; horizontal move + wall collision
+        mov ax,[mvx]
+        add [mx],ax
+        xor ax,ax
+        call mbox
+        jc .farj1968        ; long jump: skip the jmp
+        jmp .xok
+.farj1968:
+        mov ax,[mx]
+        SAR4 ax
+        cmp word [mvx],0
+        jle .left
+        add ax,13
+        SAR4 ax
+        SHL4 ax
+        sub ax,14
+        jmp short .setx
+.left:  add ax,2
+        SAR4 ax
+        inc ax
+        SHL4 ax
+        sub ax,2
+.setx:  SHL4 ax
+        mov [mx],ax
+        mov word [mvx],0
+        ; vertical move + floor / ceiling
+.xok:   mov word [mg],0
+        mov ax,[mvy]
+        add [my],ax
+        xor ax,ax
+        call mbox
+        jc .farj1992        ; long jump: skip the jmp
+        jmp .nov
+.farj1992:
+        cmp word [mvy],0
+        jle .head
+        call snapfloor
+        jmp       .vz
+.head:  mov ax,[mx]             ; hit a block with the head
+        SAR4 ax
+        add ax,8
+        SAR4 ax
+        mov bx,[my]
+        SAR4 bx
+        SAR4 bx
+        call trigger
+        mov ax,[my]
+        SAR4 ax
+        SAR4 ax
+        inc ax
+        SHL4 ax
+        SHL4 ax
+        mov [my],ax
+.vz:    mov word [mvy],0
+.nov:   cmp word [mg],0         ; stick to the ground on slopes of 1 px
+        jne .nogr
+        cmp word [mvy],0
+        jl .nogr
+        mov ax,1
+        call mbox
+        jnc .nogr
+        call snapfloor
+        mov word [mvy],0
+.nogr:  cmp word [mx],15104     ; right edge of the level (x <= 944)
+        jle .w
+        mov word [mx],15104
+        ; pick up coins / touch the flag pole
+.w:     mov ax,[mx]
+        SAR4 ax
+        add ax,2
+        mov bx,ax
+        SAR4 bx
+        mov [c0],bx
+        add ax,11
+        SAR4 ax
+        mov [c1],ax
+        mov ax,[my]
+        SAR4 ax
+        mov bx,ax
+        SAR4 bx
+        mov [rr],bx
+        add ax,[mh]
+        dec ax
+        SAR4 ax
+        mov [r1],ax
+.rl:    mov ax,[c0]
+        mov [cc],ax
+.cl:    cmp word [rr],0
+        jge .skip16        ; jump is far, so skip over a jmp
+        jmp .cn
+.skip16:
+        cmp word [rr],LH
+        jl .skip15        ; jump is far, so skip over a jmp
+        jmp .cn
+.skip15:
+        cmp word [cc],0
+        jge .skip14        ; jump is far, so skip over a jmp
+        jmp .cn
+.skip14:
+        cmp word [cc],LW
+        jl .skip13        ; jump is far, so skip over a jmp
+        jmp .cn
+.skip13:
+        mov ax,[rr]
+        mov dx,LW
+        mul dx
+        add ax,[cc]
+        mov si,ax
+        mov al,[map+si]
+        cmp al,11
+        jne .p12
+        mov byte [map+si],0     ; coin
+        call addCoin
+        SCORE 200
+        jmp       .cn
+.p12:   cmp al,12               ; flag pole: higher = more points
+        je .farj2075        ; long jump: skip the jmp
+        jmp .cn
+.farj2075:
+        cmp word [st],S_PLAY
+        je .farj2077        ; long jump: skip the jmp
+        jmp .cn
+.farj2077:
+        mov ax,[my]
+        SAR4 ax
+        add ax,[mh]
+        dec ax
+        SAR4 ax
+        mov bx,5000
+        cmp ax,3
+        jle .fp
+        mov bx,2000
+        cmp ax,4
+        je .fp
+        mov bx,800
+        cmp ax,5
+        je .fp
+        mov bx,400
+        cmp ax,7
+        jle .fp
+        mov bx,100
+.fp:    push bx
+        call add_score
+        mov word [st],S_WIN
+        mov word [wp],0
+        mov word [wt],0
+        mov word [mvx],0
+        mov word [mvy],0
+        mov word [mx],14576     ; x = 57*16 + 7 - 8
+        ret
+.cn:    inc word [cc]
+        mov ax,[cc]
+        cmp ax,[c1]
+        jg .skip12        ; jump is far, so skip over a jmp
+        jmp .cl
+.skip12:
+        inc word [rr]
+        mov ax,[rr]
+        cmp ax,[r1]
+        jg .skip11        ; jump is far, so skip over a jmp
+        jmp .rl
+.skip11:
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : snapfloor
+; PURPOSE   : put Mario's feet exactly on the top of the tile he landed on
+; INPUTS    : my, mh
+; OUTPUTS   : my, mg = 1, mchain = 0
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP snapfloor
+        ; put Mario's feet on top of the tile row
+        mov ax,[my]
+        SAR4 ax
+        add ax,[mh]
+        SAR4 ax
+        SHL4 ax
+        sub ax,[mh]
+        SHL4 ax
+        mov [my],ax
+        mov word [mg],1
+        mov word [mchain],0
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : updCam
+; PURPOSE   : camera: follows Mario past screen x 160, never scrolls back, stops at 640, left wall
+; INPUTS    : mx, cam
+; OUTPUTS   : cam, mx
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP updCam
+        mov ax,[mx]
+        SAR4 ax
+        add ax,2
+        cmp ax,[cam]
+        jge .a
+        mov ax,[cam]
+        sub ax,2
+        SHL4 ax
+        mov [mx],ax
+        mov word [mvx],0
+.a:     mov ax,[mx]
+        SAR4 ax
+        sub ax,160
+        cmp ax,LW*TS-320
+        jle .b
+        mov ax,LW*TS-320
+.b:     cmp ax,[cam]
+        jge .c
+        mov ax,[cam]
+.c:     mov [cam],ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : updPop
+; PURPOSE   : count the pop-up timers down
+; INPUTS    : pops
+; OUTPUTS   : pops
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP updPop
+        mov bx,pops
+        mov cx,NPOP
+.l:     cmp word [bx+P_T],0
+        jle .n
+        dec word [bx+P_T]
+.n:     add bx,PSZ
+        loop .l
+        ret
