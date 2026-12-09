@@ -410,3 +410,206 @@ WRAP updMush
         jmp .l
 .skip1:
         ret
+; ----------------------------------------------------------------------
+; PROCEDURE : drawtile
+; PURPOSE   : draw one 16x16 map tile
+; INPUTS    : tt = tile code, ox, oy = screen position
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawtile
+        mov ax,[tt]
+        cmp al,1
+        je .far1        ; jump is far, so skip over a jmp
+        jmp .t2
+.far1:
+        RECTO 0,0,16,16,C_DIRT          ; ground: dirt, grass on top, dots
+        RECTO 0,0,16,4,C_GRASS
+        RECTO 0,4,16,1,C_GRASS2
+        PIXO 3,9,C_DIRT2
+        PIXO 11,7,C_DIRT2
+        PIXO 7,13,C_DIRT2
+        PIXO 14,12,C_DIRT2
+        ret
+.t2:    cmp al,2
+        je .skip24        ; jump is far, so skip over a jmp
+        jmp .t3
+.skip24:
+        RECTO 0,0,16,16,C_BRICK         ; brick
+        RECTO 0,0,16,1,C_QBLK
+        RECTO 0,5,16,1,C_OUT
+        RECTO 0,10,16,1,C_OUT
+        RECTO 0,15,16,1,C_OUT
+        RECTO 8,0,1,5,C_OUT
+        RECTO 4,5,1,5,C_OUT
+        RECTO 12,5,1,5,C_OUT
+        RECTO 8,10,1,5,C_OUT
+        RECTO 0,0,1,16,C_OUT
+        ret
+.t3:    cmp al,3
+        je .q
+        cmp al,4
+        je .far2        ; jump is far, so skip over a jmp
+        jmp .t5
+.far2:
+.q:     RECTO 0,0,16,16,C_OUT           ; ? block
+        RECTO 1,1,14,14,C_QBLK
+        RECTO 1,1,14,1,C_YELLOW
+        PIXO 2,2,C_OUT
+        PIXO 13,2,C_OUT
+        PIXO 2,13,C_OUT
+        PIXO 13,13,C_OUT
+        mov ax,[ox]
+        add ax,5
+        mov [tx],ax
+        mov ax,[oy]
+        add ax,5
+        mov [ty],ax
+        mov word [tcol],C_STAIRB        ; dark shadow, then white '?'
+        mov word [tscale],1
+        mov al,'?'
+        call putch
+        mov ax,[ox]
+        add ax,4
+        mov [tx],ax
+        mov ax,[oy]
+        add ax,4
+        mov [ty],ax
+        mov word [tcol],C_WHITE
+        mov al,'?'
+        call putch
+        ret
+.t5:    cmp al,5
+        je .far3        ; jump is far, so skip over a jmp
+        jmp .t6
+.far3:
+        RECTO 0,0,16,16,C_OUT           ; used block
+        RECTO 1,1,14,14,C_USED
+        RECTO 2,2,12,12,C_USED2
+        PIXO 2,2,C_OUT
+        PIXO 13,2,C_OUT
+        PIXO 2,13,C_OUT
+        PIXO 13,13,C_OUT
+        ret
+.t6:    cmp al,9
+        jbe .skip23        ; jump is far, so skip over a jmp
+        jmp .t10
+.skip23:
+        cmp al,6
+        jae .skip22        ; jump is far, so skip over a jmp
+        jmp .t10
+.skip22:
+        RECTO 0,0,16,16,C_PIPE          ; pipe 6..9 (6,7 = top, 8,9 = body)
+        mov ax,[tt]
+        test al,1
+        jz .farj2750        ; long jump: skip the jmp
+        jmp .odd
+.farj2750:
+        RECTO 0,0,2,16,C_OUT            ; left half: dark edge + light stripe
+        RECTO 4,0,3,16,C_PIPEH
+        jmp       .pt
+.odd:   RECTO 14,0,2,16,C_OUT           ; right half: dark edge + shadow
+        RECTO 9,0,4,16,C_PIPED
+.pt:    cmp word [tt],7
+        ja .pe
+        RECTO 0,0,16,2,C_OUT            ; pipe lip
+        RECTO 0,14,16,2,C_OUT
+.pe:    ret
+.t10:   cmp al,10
+        je .far4        ; jump is far, so skip over a jmp
+        jmp .t11
+.far4:
+        RECTO 0,0,16,16,C_STAIR         ; stair block
+        RECTO 0,0,16,1,C_PIPEH
+        RECTO 0,0,1,16,C_PIPEH
+        RECTO 0,15,16,1,C_STAIRB
+        RECTO 15,0,1,16,C_STAIRB
+        ret
+.t11:   cmp al,11
+        jne .t12
+        SPR [ox],[oy],sprCoin,0         ; coin
+        ret
+.t12:   cmp al,12
+        je .far5        ; jump is far, so skip over a jmp
+        jmp .r
+.far5:
+        RECTO 7,0,2,16,C_POLE           ; flag pole (+ ball and flag at the top)
+        cmp word [oy],32
+        je .far6        ; jump is far, so skip over a jmp
+        jmp .r
+.far6:
+        RECTO 5,0,6,6,C_POLE
+        RECTO 6,1,2,2,C_PIPEH
+        RECTO -7,7,14,2,C_WHITE
+        RECTO -5,9,12,2,C_WHITE
+        RECTO -3,11,10,2,C_WHITE
+        RECTO -1,13,8,2,C_WHITE
+.r:     ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawmario
+; PURPOSE   : draw Mario (small / super, stand / run / jump, mirrored)
+; INPUTS    : ox, oy, dmh, dmf, dmp
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawmario
+        mov ax,[dmp]
+        cmp ax,1
+        jne .pose
+        test word [fc],4                ; walking: swap run / stand frames
+        jz .pose
+        xor ax,ax
+.pose:  xor si,si                       ; flags: bit0 mirror when facing left
+        cmp word [dmf],0
+        jge .face
+        mov si,1
+.face:  mov cl,8                        ; pose * 256 bytes
+        shl ax,cl
+        mov bx,sprSmall
+        cmp word [dmh],16
+        jbe .go
+        add ax,ax                       ; super sprites are 512 bytes each
+        mov bx,sprSuper
+        or si,2
+.go:    add bx,ax
+        mov ax,[ox]
+        push ax
+        mov ax,[oy]
+        push ax
+        push bx
+        push si
+        call drawsprite
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawenemy
+; PURPOSE   : draw a Goomba, flat Goomba, Koopa or shell
+; INPUTS    : DI = enemy record, ox, oy
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+WRAP drawenemy
+        xor si,si                       ; flags: bit0 = mirror
+        cmp word [di+E_T],0
+        je .skip21        ; jump is far, so skip over a jmp
+        jmp .koopa
+.skip21:
+        cmp word [di+E_S],1
+        jne .g0
+        SPR [ox],[oy],sprGoombaFlat,0   ; squashed goomba
+        ret
+.g0:    test word [fc],8                ; feet shuffle = flip the sprite
+        jz .g1
+        mov si,1
+.g1:    SPR [ox],[oy],sprGoomba,si
+        ret
+.koopa: cmp word [di+E_S],0
+        je .k0
+        SPR [ox],[oy],sprShell,0        ; shell
+        ret
+.k0:    cmp word [di+E_D],0             ; sprite looks left, flip when walking right
+        jle .k1
+        mov si,1
+.k1:    SPR [ox],[oy],sprKoopa,si
+        ret
