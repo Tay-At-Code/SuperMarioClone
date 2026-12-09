@@ -693,3 +693,375 @@ WRAP setpal
         inc si
         loop .l
         ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : flip
+; PURPOSE   : copy the back buffer to video memory with one REP MOVSW
+; INPUTS    : bbseg
+; OUTPUTS   : screen = back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+flip:   push ds                 ; back buffer -> VGA memory
+        push es
+        push si
+        push di
+        push cx
+        mov ax,[bbseg]
+        mov ds,ax
+        mov ax,0A000h
+        mov es,ax
+        xor si,si
+        xor di,di
+        mov cx,32000
+        rep movsw
+        pop cx
+        pop di
+        pop si
+        pop es
+        pop ds
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : clrscr
+; PURPOSE   : fill the whole back buffer with one colour (REP STOSW)
+; INPUTS    : AL = colour, ES = back buffer
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+clrscr: push ax                 ; AL = colour, fills back buffer (ES)
+        push cx
+        push di
+        mov ah,al
+        xor di,di
+        mov cx,32000
+        rep stosw
+        pop di
+        pop cx
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : fillrect
+; PURPOSE   : fill a clipped rectangle in the back buffer
+; INPUTS    : stack: x, y, w, h, colour (pushed in this order)
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+fillrect:
+        push bp
+        mov bp,sp
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        mov ax,[bp+12]
+        mov bx,[bp+10]
+        mov cx,[bp+8]
+        mov dx,[bp+6]
+        cmp ax,0
+        jge .x1
+        add cx,ax
+        xor ax,ax
+.x1:    mov di,ax
+        add di,cx
+        cmp di,SCRW
+        jle .x2
+        mov cx,SCRW
+        sub cx,ax
+.x2:    cmp cx,0
+        jg .farj855        ; long jump: skip the jmp
+        jmp .done
+.farj855:
+        cmp bx,0
+        jge .y1
+        add dx,bx
+        xor bx,bx
+.y1:    mov di,bx
+        add di,dx
+        cmp di,SCRH
+        jle .y2
+        mov dx,SCRH
+        sub dx,bx
+.y2:    cmp dx,0
+        jle .done
+        mov si,bx               ; offset = y*320 + x
+        push cx
+        mov cl,8
+        shl si,cl
+        mov cl,6
+        shl bx,cl
+        pop cx
+        add si,bx
+        add si,ax
+        mov di,si
+        mov al,[bp+4]
+.row:   push di
+        push cx
+        rep stosb
+        pop cx
+        pop di
+        add di,SCRW
+        dec dx
+        jnz .row
+.done:  pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        pop bp
+        ret 10
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putpixel
+; PURPOSE   : draw one clipped pixel in the back buffer
+; INPUTS    : stack: x, y, colour
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+putpixel:
+        push bp
+        mov bp,sp
+        push ax
+        push bx
+        push cx
+        push di
+        mov ax,[bp+6]
+        cmp ax,SCRH
+        jae .out                ; unsigned compare also rejects negatives
+        mov bx,[bp+8]
+        cmp bx,SCRW
+        jae .out
+        mov di,ax               ; offset = y*320 + x = y*64 + y*256 + x
+        mov cl,6
+        shl di,cl
+        mov cl,8
+        shl ax,cl
+        add di,ax
+        add di,bx
+        mov al,[bp+4]
+        mov [es:di],al
+.out:   pop di
+        pop cx
+        pop bx
+        pop ax
+        pop bp
+        ret 6
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawsprite
+; PURPOSE   : draw a 16x16 or 16x32 sprite, colour 0 transparent, optional mirror, clipped on all sides
+; INPUTS    : stack: x, y, address, flags (bit0 mirror, bit1 tall)
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+drawsprite:
+        push bp
+        mov bp,sp
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        mov ax,[bp+8]
+        mov [sprrow],ax         ; screen y of the current row
+        mov ax,[bp+6]
+        mov [sprsrc],ax         ; start of the current source row
+        mov word [sprcnt],16    ; rows to draw
+        test word [bp+4],2
+        jz .step
+        mov word [sprcnt],32
+.step:  mov dx,1                ; source step: +1 normal, -1 mirrored
+        test word [bp+4],1
+        jz .rows
+        mov dx,-1
+.rows:  mov ax,[sprrow]
+        cmp ax,SCRH
+        jae .next               ; row is off the screen
+        mov di,ax               ; di = y*320 + x
+        mov cl,6
+        shl di,cl
+        mov cl,8
+        shl ax,cl
+        add di,ax
+        add di,[bp+10]
+        mov bx,[bp+10]          ; bx = screen x of the pixel
+        mov si,[sprsrc]
+        test word [bp+4],1
+        jz .go
+        add si,15               ; mirrored: start at the right end
+.go:    mov cx,16
+.col:   mov al,[si]
+        add si,dx
+        or al,al
+        jz .skip                ; transparent
+        cmp bx,SCRW
+        jae .skip               ; off the left or right edge
+        mov [es:di],al
+.skip:  inc di
+        inc bx
+        loop .col
+.next:  add word [sprsrc],16
+        inc word [sprrow]
+        dec word [sprcnt]
+        jz .farj989        ; long jump: skip the jmp
+        jmp .rows
+.farj989:
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        pop bp
+        ret 8
+
+; ----------------------------------------------------------------------
+; PROCEDURE : putch
+; PURPOSE   : draw one 8x8 font character at (tx,ty), scaled by tscale
+; INPUTS    : AL = character, tx, ty, tcol, tscale
+; OUTPUTS   : back buffer, tx advanced
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+putch:  push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        xor ah,ah
+        mov cl,3
+        shl ax,cl
+        add ax,font
+        mov [fptr],ax
+        cmp word [tscale],1
+        je .farj1018        ; long jump: skip the jmp
+        jmp .slow
+.farj1018:
+        mov ax,[ty]             ; fast path: 8x8 text fully on screen
+        cmp ax,0
+        jge .farj1021        ; long jump: skip the jmp
+        jmp .slow
+.farj1021:
+        cmp ax,SCRH-8
+        jle .farj1023        ; long jump: skip the jmp
+        jmp .slow
+.farj1023:
+        mov bx,[tx]
+        cmp bx,0
+        jge .farj1026        ; long jump: skip the jmp
+        jmp .slow
+.farj1026:
+        cmp bx,SCRW-8
+        jg .slow
+        mov di,ax               ; di = ty*320 + tx
+        mov cl,6
+        shl di,cl
+        mov cl,8
+        shl ax,cl
+        add di,ax
+        add di,bx
+        mov si,[fptr]
+        mov dl,[tcol]
+        mov ch,8                ; 8 rows
+.frow:  mov al,[si]
+        mov bx,di
+        mov cl,8                ; 8 columns
+.fcol:  shl al,1
+        jnc .fno
+        mov [es:bx],dl
+.fno:   inc bx
+        dec cl
+        jnz .fcol
+        inc si
+        add di,SCRW
+        dec ch
+        jnz .frow
+        add word [tx],8
+        jmp .end
+.slow:  mov word [prow],0       ; scaled text: one rectangle per font pixel
+.row:   mov si,[fptr]
+        add si,[prow]
+        mov al,[si]
+        mov [pbits],al
+        mov word [pcol],0
+.col:   test byte [pbits],80h
+        jz .skip
+        mov ax,[pcol]
+        mul word [tscale]
+        add ax,[tx]
+        push ax                 ; x
+        mov ax,[prow]
+        mul word [tscale]
+        add ax,[ty]
+        push ax                 ; y
+        push word [tscale]      ; w
+        push word [tscale]      ; h
+        push word [tcol]        ; colour
+        call fillrect
+.skip:  shl byte [pbits],1
+        inc word [pcol]
+        cmp word [pcol],8
+        jae .farj1077        ; long jump: skip the jmp
+        jmp .col
+.farj1077:
+        inc word [prow]
+        cmp word [prow],8
+        jae .farj1080        ; long jump: skip the jmp
+        jmp .row
+.farj1080:
+        mov ax,[tscale]
+        mov cl,3
+        shl ax,cl
+        add [tx],ax
+.end:   pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; ----------------------------------------------------------------------
+; PROCEDURE : drawstr
+; PURPOSE   : draw a zero-terminated string with putch (talign 1 = centred)
+; INPUTS    : SI = string, tx, ty, tcol, tscale, talign
+; OUTPUTS   : back buffer
+; CHANGES   : none (saved and restored)
+; ----------------------------------------------------------------------
+drawstr:
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        cmp word [talign],0
+        je .go
+        mov bx,si
+        xor cx,cx
+.cnt:   cmp byte [bx],0
+        je .cd
+        inc bx
+        inc cx
+        jmp .cnt
+.cd:    mov ax,cx
+        mov cl,3
+        shl ax,cl
+        mul word [tscale]
+        shr ax,1
+        sub [tx],ax
+.go:    mov al,[si]
+        or al,al
+        jz .end
+        call putch
+        inc si
+        jmp .go
+.end:   pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
